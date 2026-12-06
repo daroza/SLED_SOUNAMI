@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sled Surfer: audio audition</title>
+<style>
+  :root { --bg: #0f1b2d; --panel: #18294a; --ink: #eef4ff; --muted: #9fb3d6; --accent: #e8475f; --ok: #4fd18b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 16px 20px; background: linear-gradient(90deg, #1d3561, #3b1f3f); }
+  h1 { margin: 0; font-size: 20px; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; padding: 14px; }
+  section { background: var(--panel); border-radius: 10px; padding: 12px 14px; }
+  h2 { margin: 0 0 8px; font-size: 15px; color: #ffd36b; }
+  button { background: #28406e; color: var(--ink); border: 1px solid #3c5a92; border-radius: 6px; padding: 7px 10px; margin: 3px; font: inherit; cursor: pointer; touch-action: manipulation; }
+  button:hover { background: #33528c; }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  label { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  label span.v { min-width: 54px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  input[type=range] { flex: 1; }
+  #status { color: var(--muted); }
+  #status.on { color: var(--ok); }
+  pre { margin: 0; font-size: 12px; color: var(--muted); white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sled Surfer: audio audition</h1>
+  <p>Everything here is synthesized live with the Web Audio API. <button id="unlock" class="primary">Unlock audio</button> <span id="status">locked</span></p>
+</header>
+<main>
+  <section>
+    <h2>Ride state (continuous layers)</h2>
+    <label>Speed <input id="speed" type="range" min="0" max="67" step="0.5" value="0"><span class="v" id="speedV">0 m/s</span></label>
+    <label>Carve <input id="carve" type="range" min="0" max="1" step="0.01" value="0"><span class="v" id="carveV">0.00</span></label>
+    <label>Avalanche <input id="avalanche" type="range" min="0" max="1" step="0.01" value="0"><span class="v" id="avalancheV">0.00</span></label>
+    <label>Tunnel <input id="tunnel" type="range" min="0" max="1" step="0.01" value="0"><span class="v" id="tunnelV">0.00</span></label>
+    <label><input id="grounded" type="checkbox" checked> Grounded</label>
+    <label><input id="tuck" type="checkbox"> Tuck</label>
+    <label><input id="braking" type="checkbox"> Braking</label>
+    <label><input id="turboT" type="checkbox"> Turbo</label>
+    <label><input id="frenzyT" type="checkbox"> Frenzy</label>
+    <label><input id="autoInt" type="checkbox" checked> Music intensity follows speed (run mode)</label>
+    <button id="charge">Hold to charge launch</button>
+  </section>
+  <section>
+    <h2>Music</h2>
+    <label>Track <select id="track"><option value="auto">auto (rotate all)</option><option value="auto-cave">auto (cave pool: carol, icecave)</option><option value="auto-xmas">auto (pool: jingle, deck, carol, wish)</option><option value="jingle">Jingle Bells</option><option value="deck">Deck the Halls</option><option value="carol">Carol of the Bells</option><option value="wish">We Wish You a Merry Christmas</option><option value="icecave">Crystal Cavern (original, ice cave)</option></select></label>
+    <label>Mode <select id="mode"><option>menu</option><option selected>run</option><option>results</option></select></label>
+    <label>Intensity <input id="intensity" type="range" min="0" max="3" step="1" value="1"><span class="v" id="intensityV">1</span></label>
+    <button id="play">Play</button><button id="stop">Stop (1 s fade)</button><button id="sting">Sting: finish</button>
+    <pre id="musicStats"></pre>
+  </section>
+  <section>
+    <h2>Mix</h2>
+    <label>Music <input id="musicVol" type="range" min="0" max="1" step="0.01" value="0.7"><span class="v" id="musicVolV">0.70</span></label>
+    <label>SFX <input id="sfxVol" type="range" min="0" max="1" step="0.01" value="0.9"><span class="v" id="sfxVolV">0.90</span></label>
+    <label><input id="muted" type="checkbox"> Mute</label>
+    <label><input id="paused" type="checkbox"> Pause (suspends the context)</label>
+  </section>
+  <section style="grid-column: 1 / -1">
+    <h2>One-shots</h2>
+    <div id="buttons"></div>
+  </section>
+</main>
+<script type="module">
+import { createSledAudio, intensityForSpeed } from './sled-audio.mjs';
+
+const audio = createSledAudio();
+window.sledAudio = audio;
+const $ = (id) => document.getElementById(id);
+
+$('unlock').addEventListener('click', async () => {
+  const ok = await audio.unlock();
+  $('status').textContent = ok ? 'unlocked: ' + audio.context.state : 'Web Audio unavailable';
+  $('status').classList.toggle('on', ok);
+});
+
+const SOUNDS = [
+  ['coin', () => audio.coin()],
+  ['coin x6 (streak)', () => { for (let i = 0; i < 6; i++) setTimeout(() => audio.coin(), i * 110); }],
+  ['ring', () => audio.ring()],
+  ['launch (0.5)', () => audio.launch(0.5)], ['launch (1)', () => audio.launch(1)],
+  ['jump', () => audio.jump()],
+  ['land perfect', () => audio.land('perfect', 0.9)], ['land good', () => audio.land('good', 0.6)],
+  ['land sloppy', () => audio.land('sloppy', 0.6)], ['land stumble', () => audio.land('stumble', 1)],
+  ['trick spin180', () => audio.trick('spin180')], ['trick spin360', () => audio.trick('spin360')],
+  ['trick flip', () => audio.trick('flip')], ['trick grab', () => audio.trick('grab')],
+  ['trickBank chain 1', () => audio.trickBank(300, 1)], ['trickBank chain 3', () => audio.trickBank(800, 3)],
+  ['trickBank chain 6', () => audio.trickBank(2500, 6)], ['comboBreak', () => audio.comboBreak()],
+  ['boostStrip', () => audio.boostStrip()], ['turbo', () => audio.turbo()], ['turboReady', () => audio.turboReady()],
+  ['hitHole', () => audio.hitHole()], ['hitGift', () => audio.hitGift()], ['nearMiss', () => audio.nearMiss()],
+  ['roofLand', () => audio.roofLand()],
+  ['medal bronze', () => audio.medal('bronze')], ['medal silver', () => audio.medal('silver')],
+  ['medal gold', () => audio.medal('gold')], ['medal author', () => audio.medal('author')],
+  ['finish', () => audio.finish()], ['newBest', () => audio.newBest()],
+  ['countdown 3-2-1-go', () => { [3, 2, 1].forEach((n, i) => setTimeout(() => audio.countdown(n), i * 800)); setTimeout(() => audio.go(), 2400); }],
+  ['countdown(3)', () => audio.countdown(3)], ['go', () => audio.go()],
+  ['buried', () => audio.buried()], ['stomp', () => audio.stomp()],
+  ['present', () => audio.present()], ['unwrap common', () => audio.unwrap('common')],
+  ['unwrap rare', () => audio.unwrap('rare')], ['unwrap legendary', () => audio.unwrap('legendary')],
+  ['icicleCrack', () => audio.icicleCrack()], ['icicleHit', () => audio.icicleHit()], ['bonk', () => audio.bonk()],
+  ['equip', () => audio.equip()], ['levelUnlock', () => audio.levelUnlock()],
+  ['uiClick', () => audio.uiClick()], ['frenzyStart', () => audio.frenzyStart()], ['frenzyEnd', () => audio.frenzyEnd()],
+];
+for (const [label, fn] of SOUNDS) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.dataset.sound = label;
+  b.addEventListener('click', fn);
+  $('buttons').appendChild(b);
+}
+
+const bindRange = (id, fmt, fn) => {
+  const el = $(id);
+  const show = () => { $(id + 'V').textContent = fmt(+el.value); fn && fn(+el.value); };
+  el.addEventListener('input', show); show();
+};
+bindRange('speed', (v) => v.toFixed(1) + ' m/s');
+bindRange('carve', (v) => v.toFixed(2));
+bindRange('avalanche', (v) => v.toFixed(2));
+bindRange('tunnel', (v) => v.toFixed(2));
+bindRange('intensity', (v) => String(v), (v) => { if (!$('autoInt').checked) audio.music.setIntensity(v); });
+bindRange('musicVol', (v) => v.toFixed(2), (v) => audio.setMusicVolume(v));
+bindRange('sfxVol', (v) => v.toFixed(2), (v) => audio.setSfxVolume(v));
+$('muted').addEventListener('change', (e) => audio.setMuted(e.target.checked));
+$('paused').addEventListener('change', (e) => audio.setPaused(e.target.checked));
+$('mode').addEventListener('change', (e) => { audio.music.setMode(e.target.value); $('intensity').value = audio.music.getStats().pendingIntensity ?? audio.music.intensity; $('intensityV').textContent = $('intensity').value; });
+$('play').addEventListener('click', async () => { await audio.unlock(); audio.music.setMode($('mode').value); const tv = $('track').value;
+  const pools = { 'auto-cave': ['carol', 'icecave'], 'auto-xmas': ['jingle', 'deck', 'carol', 'wish'] };
+  audio.music.play(pools[tv] ? 'auto' : tv, { pool: pools[tv] }); });
+$('stop').addEventListener('click', () => audio.music.stop(1));
+$('sting').addEventListener('click', () => audio.music.sting('finish'));
+
+let charging = false, chargeStart = 0;
+const startCharge = (e) => { e.preventDefault(); charging = true; chargeStart = performance.now(); };
+const endCharge = () => { if (!charging) return; charging = false; audio.launch(Math.min(1, (performance.now() - chargeStart) / 1200)); };
+$('charge').addEventListener('pointerdown', startCharge);
+window.addEventListener('pointerup', endCharge);
+
+function frame() {
+  const speed = +$('speed').value;
+  audio.update({
+    speed, maxSpeed: 44, grounded: $('grounded').checked, carve: +$('carve').value,
+    braking: $('braking').checked, turbo: $('turboT').checked, frenzy: $('frenzyT').checked,
+    avalanche: +$('avalanche').value, tuck: $('tuck').checked, tunnel: +$('tunnel').value,
+  });
+  if (charging) audio.launchCharge(Math.min(1, (performance.now() - chargeStart) / 1200));
+  if ($('autoInt').checked && audio.music.mode === 'run') {
+    const want = intensityForSpeed(speed);
+    if (audio.music.intensity !== want) audio.music.setIntensity(want);
+  }
+  const s = audio.getStats();
+  $('musicStats').textContent = `context: ${s.state}  voices: ${s.voices}/${s.maxVoices}\n` +
+    `track: ${s.music.track ?? '-'}  mode: ${s.music.mode}  bpm: ${s.music.bpm}  intensity: ${s.music.intensity}` +
+    (s.music.pendingIntensity != null ? ` -> ${s.music.pendingIntensity} at next bar` : '') + `\nbars: ${s.music.bars}  notes scheduled: ${s.music.notesScheduled}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------------------
+// Offline render helper used by automated checks: renders through the full
+// graph (buses, reverb, limiter) and returns peak and RMS of the output.
+// ---------------------------------------------------------------------------
+window.renderOffline = async function renderOffline(spec, seconds = 3) {
+  const sr = 44100;
+  const oc = new OfflineAudioContext(2, Math.ceil(sr * seconds), sr);
+  const a = createSledAudio({ context: oc, debug: true });
+  await a.unlock();
+  if (spec.kind === 'music') {
+    a.music.setMode(spec.mode || 'run');
+    a.music.setIntensity(spec.intensity ?? 3);
+    a.music.play(spec.track);
+    if (spec.boost) a.update({ speed: 0, turbo: true });
+    if (spec.tunnel) a.update({ speed: 0, tunnel: 1 });
+    a.music.scheduleAhead(seconds);
+    if (spec.sting) a.music.sting('finish');
+  } else if (spec.kind === 'layers') {
+    a.update(spec.state);
+    // keep calling update() as the offline clock advances, like a game loop would
+    for (let k = 1; k < seconds * 10; k++) oc.suspend(k / 10).then(() => { a.update(spec.state); oc.resume(); });
+  } else if (spec.kind === 'sfx') {
+    for (const [name, args] of spec.calls) a[name](...(args || []));
+  }
+  const buf = await oc.startRendering();
+  // peak, overall RMS, and loudest 50 ms window RMS (a rough loudness for short one-shots)
+  let peak = 0, sum = 0, n = 0, win = 0;
+  const W = Math.round(sr * 0.05);
+  const L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L;
+  let ws = 0;
+  for (let i = 0; i < L.length; i++) {
+    const e = (L[i] * L[i] + R[i] * R[i]) / 2;
+    peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
+    sum += e; n++; ws += e;
+    if (i >= W) { const j = i - W; ws -= (L[j] * L[j] + R[j] * R[j]) / 2; }
+    if (i >= W - 1) win = Math.max(win, Math.sqrt(Math.max(0, ws) / W));
+  }
+  return { peak, rms: Math.sqrt(sum / n), win, seconds };
+};
+</script>
+</body>
+</html>
